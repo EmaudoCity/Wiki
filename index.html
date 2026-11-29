@@ -1,16 +1,13 @@
-{% extends "encyclopedia/layout.html" %}
+{% extends "layout.html" %}
 
-{% block title %}All Pages{% endblock %}
+{% block title %}Encyclopedia{% endblock %}
 
 {% block body %}
     <h1>All Pages</h1>
-
     {% if entries %}
         <ul class="entry-list">
             {% for entry in entries %}
-                <li>
-                    <a href="{% url 'encyclopedia:entry' entry %}">{{ entry }}</a>
-                </li>
+                <li><a href="{% url 'encyclopedia:entry' entry %}">{{ entry }}</a></li>
             {% endfor %}
         </ul>
     {% else %}

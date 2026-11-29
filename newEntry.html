@@ -1,0 +1,23 @@
+
+{% extends "layout.html" %}
+
+{% block title %}Create New Page{% endblock %}
+
+{% block body %}
+    <h1>Create New Page</h1>
+
+    <form class="editor" action="{% url 'encyclopedia:newEntry' %}" method="post">
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+
+        <label for="{{ form.title.id_for_label }}">Title</label>
+        {{ form.title }}
+        {{ form.title.errors }}
+
+        <label for="{{ form.content.id_for_label }}">Markdown Content</label>
+        {{ form.content }}
+        {{ form.content.errors }}
+
+        <button type="submit">Save Page</button>
+    </form>
+{% endblock %}
