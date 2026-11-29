@@ -1,9 +1,11 @@
-% extends "encyclopedia/layout.html" %}
+{% extends "layout.html" %}
 
-{% block title %}{{ title }}{% endblock %}
+{% block title %}{{ entrytitle }}{% endblock %}
 
 {% block body %}
-    <a class="btn btn-outline.secondary" href="/wiki/{{ entrytitle }}/edit" role="button">Edit </a>
-    {{ entry|safe }}
+    <div class="entry-header">
+        <h1>{{ entrytitle }}</h1>
+        <a class="button" href="{% url 'encyclopedia:edit' entrytitle %}">Edit Page</a>
+    </div>
+    <div class="entry-content">{{ entry|safe }}</div>
 {% endblock %}
-

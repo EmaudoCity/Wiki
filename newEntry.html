@@ -1,15 +1,10 @@
-{% extends "encyclopedia/layout.html" %}
+
+{% extends "layout.html" %}
 
 {% block title %}Create New Page{% endblock %}
 
 {% block body %}
     <h1>Create New Page</h1>
-
-    {% if existing %}
-        <p class="error" role="alert">
-            An encyclopedia entry named "{{ entry }}" already exists.
-        </p>
-    {% endif %}
 
     <form class="editor" action="{% url 'encyclopedia:newEntry' %}" method="post">
         {% csrf_token %}
@@ -23,7 +18,6 @@
         {{ form.content }}
         {{ form.content.errors }}
 
-        {{ form.edit }}
         <button type="submit">Save Page</button>
     </form>
 {% endblock %}

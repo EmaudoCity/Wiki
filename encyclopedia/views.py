@@ -1,133 +1,94 @@
-import random
+import re
 import secrets
-import markdown2 as m
 
-from django.contrib.admin import forms
-from markdown2 import Markdown
+import markdown2
+from django import forms
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
 
 from . import util
 
+
 class NewEntryForm(forms.Form):
-    title = forms.CharField(label= "Entry title", widget=forms.TextInput(attrs={'class': 'form-control col-md-8 col-lg-8'}))
-    content = forms.CharField( widget=forms.Textarea(attrs={'class': 'form-control col-md-8 col-lg-8', 'rows': 10}))
-    edit = forms.BooleanField(initial=False, widget=forms.HiddenInput(), required=False)
+    title = forms.CharField(label="Title", max_length=200)
+    content = forms.CharField(label="Markdown Content", strip=False, widget=forms.Textarea(attrs={"rows": 15}))
 
-def convert_md_to_html(title):
-    content = util.get_entry(title)
-    markdowner = Markdown()
-    if content == None:
-        return None
-    else:
-        return markdowner.convert(content)
+    def clean_title(self):
+        title = self.cleaned_data["title"]
+        if (re.search(r'[<>:"/\\|?*\x00-\x1f]', title)
+                or title.endswith(".")
+                or re.fullmatch(r"(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?", title)):
+            raise forms.ValidationError("Please enter a valid file name for the title.")
+        if _find_entry_title(title) is not None:
+            raise forms.ValidationError("An encyclopedia entry with this title already exists.")
+        return title
 
 
-def _entry_exists(title):
-    """Case-insensitive existence check so titles stay unique."""
-    return any(entry.lower() == title.lower() for entry in util.list_entries())
+class EditEntryForm(forms.Form):
+    content = forms.CharField(label="Markdown Content", strip=False, widget=forms.Textarea(attrs={"rows": 15}))
 
 
 def _find_entry_title(title):
-    """Return the stored title matching case-insensitively, or None."""
-    for entry in util.list_entries():
-        if entry.lower() == title.lower():
-            return entry
+    for entry_title in util.list_entries():
+        if entry_title.casefold() == title.casefold():
+            return entry_title
     return None
 
 
+def _not_found(request, title):
+    return render(request, "error.html", {
+        "message": f'The page "{title}" was not found.',
+    }, status=404)
+
+
 def index(request):
-    entries = util.list_entries()
-    css_file = util.get_entry("CSS")
-    coffee = util.get_entry("Coffee")
-    return render(request, "encyclopedia/index.html", {
-        "entries": util.list_entries()
-    })
+    return render(request, "index.html", {"entries": util.list_entries()})
 
 
 def entry(request, entry):
-    markdowner = Markdown()
-    entryPage = util.get_entry(entry)
-    if entryPage is None:
-        return render(request, "encyclopedia/error.html", {
-            "entrytitle": entry,
-            "message": f'The page "{entry}" was not found.'
-        }, status=404)
-    else:
-        return render(request, "encyclopedia/entry.html", {
-          "entry": markdowner.convert(entryPage),
-          "entrytitle": entry,
+    title = _find_entry_title(entry)
+    content = util.get_entry(title) if title is not None else None
+    if content is None:
+        return _not_found(request, entry)
+    return render(request, "entry.html", {
+        "entrytitle": title,
+        "entry": markdown2.markdown(content, extras=["fenced-code-blocks", "tables"]),
     })
 
 
 def search(request):
-    value = request.GET.get("q", "")
-    if(util.get_entry(value) is not None):
-        return HttpResponseRedirect(reverse("entry", kwargs={"entry": value}))
-    else:
-        subStringEntries = []
-        for entry in util.list_entries():
-            if value.upper() in entry.upper():
-                subStringEntries.append(entry)
-       
-        return render(request, "encyclopedia/index.html", {
-            "entries": subStringEntries,
-            "search": True,
-            "value": value
-
-        })
-     
-    
+    query = request.GET.get("q", "").strip()
+    title = _find_entry_title(query) if query else None
+    if title is not None:
+        return HttpResponseRedirect(reverse("encyclopedia:entry", args=[title]))
+    entries = [title for title in util.list_entries() if query.casefold() in title.casefold()] if query else []
+    return render(request, "search.html", {"query": query, "entries": entries})
 
 
 def newEntry(request):
-    if request.method == "POST":
-        form = NewEntryForm(request.POST)
-        if form.is_valid():
-            title = form.cleaned_data["title"]
-            content = form.cleaned_data["content"]
-            if(util.get_entry(title) is not None or form.cleaned_data["edit"] is True):
-                util.save_entry(title, content)
-                return HttpResponseRedirect(reverse("entry", kwargs={"entry": title}))
-            else:
-                return render(request, "encyclopedia/newEntry.html", {
-                    "form": form,
-                    "existing": True,
-                    "entry": title,
-                })
-        else:
-            return render(request, "encyclopedia/newEntry.html", {
-                "form": form,
-                "existing": False
-            })
-    return render(request, "encyclopedia/new.html", {
-        "form": NewEntryForm(),
-        "existing": False
-    })
-          
-  
-def edit(request, entry):
-    entryPage = util.get_entry(entry)
-    if entryPage is None:
-        return render(request, "encyclopedia/error.html", {
-            "entrytitle": entry,
-        })
-    else:
-        form = NewEntryForm()
-        form.fields["title"].initial = entry
-        form.fields["title"].widget = forms.HiddenInput()
-        form.fields["content"].initial = entryPage
-        form.fields["edit"].initial = True
-        return render(request, "encyclopedia/new.html", {
-            "form": form,
-            "edit": form.fields["edit"].initial,
-            "entrytitle": form.fields["title"].initial
-        })
+    form = NewEntryForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        title = form.cleaned_data["title"]
+        util.save_entry(title, form.cleaned_data["content"])
+        return HttpResponseRedirect(reverse("encyclopedia:entry", args=[title]))
+    return render(request, "newEntry.html", {"form": form})
 
-       
+
+def edit(request, entry):
+    title = _find_entry_title(entry)
+    content = util.get_entry(title) if title is not None else None
+    if content is None:
+        return _not_found(request, entry)
+    form = EditEntryForm(request.POST if request.method == "POST" else None, initial={"content": content})
+    if request.method == "POST" and form.is_valid():
+        util.save_entry(title, form.cleaned_data["content"])
+        return HttpResponseRedirect(reverse("encyclopedia:entry", args=[title]))
+    return render(request, "edit.html", {"title": title, "form": form})
+
+
 def random_page(request):
-    entries: list[str] = util.list_entries()
-    randomEntry = secrets.choice(entries)
-    return HttpResponseRedirect(reverse("entry", kwargs={"entry": randomEntry}))
-ntries)]))
+    entries = util.list_entries()
+    if not entries:
+        return render(request, "error.html", {"message": "There are no encyclopedia entries yet."}, status=404)
+    return HttpResponseRedirect(reverse("encyclopedia:entry", args=[secrets.choice(entries)]))
